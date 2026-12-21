@@ -27,6 +27,27 @@ const envSchema = z.object({
     .default('https://api.groq.com/openai/v1'),
   GROQ_MODEL: z.string().min(1).default('qwen/qwen3.8-27b'),
 
+  // Provedor de reserva opcional (failover automático em 429/timeout/indisponibilidade)
+  AI_FALLBACK_PROVIDER: z
+    .enum(['', 'gemini', 'nvidia-nim', 'openai-compatible'])
+    .optional()
+    .default(''),
+  GEMINI_API_KEY: z.string().optional().default(''),
+  GEMINI_BASE_URL: z
+    .string()
+    .url('GEMINI_BASE_URL deve ser uma URL válida')
+    .default('https://generativelanguage.googleapis.com/v1beta/openai'),
+  GEMINI_MODEL: z.string().min(1).default('gemini-2.5-flash'),
+  NVIDIA_API_KEY: z.string().optional().default(''),
+  NVIDIA_BASE_URL: z
+    .string()
+    .url('NVIDIA_BASE_URL deve ser uma URL válida')
+    .default('https://integrate.api.nvidia.com/v1'),
+  NVIDIA_MODEL: z.string().min(1).default('meta/llama-3.1-70b-instruct'),
+  OPENAI_COMPAT_API_KEY: z.string().optional().default(''),
+  OPENAI_COMPAT_BASE_URL: z.string().optional().default(''),
+  OPENAI_COMPAT_MODEL: z.string().optional().default(''),
+
   // Controles de consumo, timeout e retry
   AI_MAX_TOKENS: z.coerce.number().int().min(64).max(4096).default(1000),
   AI_TIMEOUT: z.coerce.number().int().min(1000).max(120000).default(30000),
@@ -124,6 +145,7 @@ export function getSafeConfigSummary(config: EnvConfig): Record<string, unknown>
     nodeEnv: config.NODE_ENV,
     port: config.PORT,
     aiProvider: config.AI_PROVIDER,
+    aiFallbackProvider: config.AI_FALLBACK_PROVIDER || null,
     groqBaseUrl: config.GROQ_BASE_URL,
     groqModel: config.GROQ_MODEL,
     groqApiKeyConfigured: isApiKeyConfigured(config.GROQ_API_KEY),

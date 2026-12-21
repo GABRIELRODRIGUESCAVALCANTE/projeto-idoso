@@ -86,6 +86,7 @@ export default function ChatWorkspace({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [messages, setMessages] = useState<StoredMessage[]>([]);
   const [insufficientMap, setInsufficientMap] = useState<Record<string, boolean>>({});
+  const [feedbackMap, setFeedbackMap] = useState<Record<string, boolean>>({});
   const [input, setInput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
@@ -95,7 +96,14 @@ export default function ChatWorkspace({
   const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   // Reconhecimento de voz (microfone STT pt-BR)
-  const [speechSupported, setSpeechSupported] = useState(false);
+  const [speechSupported] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const win = window as unknown as {
+      SpeechRecognition?: new () => BrowserSpeechRecognition;
+      webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+    };
+    return Boolean(win.SpeechRecognition || win.webkitSpeechRecognition);
+  });
   const [isListening, setIsListening] = useState(false);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
 
@@ -116,18 +124,22 @@ export default function ChatWorkspace({
   };
 
   useEffect(() => {
-    void refreshConversations();
+    let cancelled = false;
+    api
+      .listConversations()
+      .then((list) => {
+        if (!cancelled) setConversations(list);
+      })
+      .catch(() => {
+        // Mantém lista atual em caso de falha transitória
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingHistory(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
-
-  // Dispara pergunta educativa enfileirada a partir de outra tela (ex.: Meus Registros)
-  useEffect(() => {
-    if (queuedPrompt && !isGenerating) {
-      const prompt = queuedPrompt;
-      onConsumeQueuedPrompt?.();
-      void handleSend(prompt);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queuedPrompt]);
 
   // Atalhos de teclado: "/" foca o campo de pergunta; "Esc" fecha drawer ou cancela confirmação inline
   useEffect(() => {
@@ -185,7 +197,6 @@ export default function ChatWorkspace({
     };
     const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (SpeechRec) {
-      setSpeechSupported(true);
       const rec = new SpeechRec();
       rec.continuous = false;
       rec.interimResults = false;
@@ -257,6 +268,31 @@ export default function ChatWorkspace({
         onEnd: () => setSpeakingMessageId(null),
         onError: () => setSpeakingMessageId(null)
       });
+    }
+  };
+
+  const handleMessageFeedback = async (messageId: string, helpful: boolean) => {
+    const previous = feedbackMap[messageId];
+    setFeedbackMap((prev) => ({ ...prev, [messageId]: helpful }));
+    try {
+      await api.submitMessageFeedback(messageId, helpful);
+      onNotify(
+        'success',
+        helpful
+          ? 'Obrigado! Sua avaliação de clareza foi registrada.'
+          : 'Obrigado! Vamos usar esse sinal para melhorar os guias revisados.'
+      );
+    } catch (err) {
+      setFeedbackMap((prev) => {
+        const next = { ...prev };
+        if (previous === undefined) delete next[messageId];
+        else next[messageId] = previous;
+        return next;
+      });
+      onNotify(
+        'error',
+        err instanceof ApiError ? err.message : 'Não foi possível registrar sua avaliação.'
+      );
     }
   };
 
@@ -509,6 +545,18 @@ export default function ChatWorkspace({
     }
   };
 
+  // Dispara pergunta educativa enfileirada a partir de outra tela (ex.: Meus Registros)
+  useEffect(() => {
+    if (!queuedPrompt || isGenerating) return;
+    const prompt = queuedPrompt;
+    onConsumeQueuedPrompt?.();
+    const timer = window.setTimeout(() => {
+      void handleSend(prompt);
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queuedPrompt]);
+
   const apiUnavailable = apiStatus && (!apiStatus.ai.configured || !apiStatus.ai.reachable);
 
   const historyPanelContent = (
@@ -652,12 +700,16 @@ export default function ChatWorkspace({
           role="dialog"
           aria-modal="true"
           aria-label="Histórico de conversas"
-          className="fixed inset-0 z-50 lg:hidden flex bg-ink/40"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setMobileDrawerOpen(false);
-          }}
+          className="fixed inset-0 z-50 lg:hidden flex"
         >
-          <div className="w-80 max-w-[86vw] bg-canvas h-full shadow-overlay flex flex-col motion-safe:animate-drawer-in">
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Fechar histórico de conversas"
+            onClick={() => setMobileDrawerOpen(false)}
+            className="backdrop-dismiss fixed inset-0 bg-ink/40 border-0 cursor-default"
+          />
+          <div className="relative z-10 w-80 max-w-[86vw] bg-canvas h-full shadow-overlay flex flex-col motion-safe:animate-drawer-in">
             <div className="flex items-center justify-between px-4 h-14 border-b border-canvas-border bg-white">
               <span className="font-display text-sm font-semibold text-ink">
                 Histórico de conversas
@@ -830,6 +882,12 @@ export default function ChatWorkspace({
                     onNotify('success', 'Resposta copiada para a área de transferência.')
                   }
                   insufficientSources={Boolean(insufficientMap[msg.id])}
+                  feedbackValue={
+                    Object.prototype.hasOwnProperty.call(feedbackMap, msg.id)
+                      ? feedbackMap[msg.id]
+                      : null
+                  }
+                  onFeedback={(id, helpful) => void handleMessageFeedback(id, helpful)}
                 />
               ))}
               <div ref={bottomRef} />

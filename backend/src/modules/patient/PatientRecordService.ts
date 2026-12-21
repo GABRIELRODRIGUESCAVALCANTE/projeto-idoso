@@ -2,8 +2,11 @@ import type { AuditLogger } from '../../security/AuditLogger.js';
 import type { PersonalRecordIntent } from '../../security/QueryClassifier.js';
 import type {
   PatientAppointment,
+  PatientAppointmentPatch,
   PatientExam,
+  PatientExamPatch,
   PatientMedication,
+  PatientMedicationPatch,
   PatientRecordRepository,
   PatientRecordsBundle
 } from './PatientRecordRepository.js';
@@ -91,6 +94,28 @@ export class PatientRecordService {
     return created;
   }
 
+  async updateExamForUser(
+    actorUserId: string,
+    actorRole: string,
+    examId: string,
+    patch: PatientExamPatch,
+    ipAddress?: string
+  ): Promise<PatientExam | null> {
+    const updated = await this.repo.updateExamForUser(examId, actorUserId, patch);
+    await this.auditLogger?.record({
+      actorUserId,
+      actorRole,
+      action: 'patient_record.exam.update',
+      resourceType: 'patient_exam',
+      resourceId: examId,
+      category: 'personal_record',
+      outcome: updated ? 'allowed' : 'denied',
+      reasonCode: updated ? null : 'not_found_or_not_owner',
+      ipAddress
+    });
+    return updated;
+  }
+
   async deleteExamForUser(
     actorUserId: string,
     actorRole: string,
@@ -135,6 +160,28 @@ export class PatientRecordService {
     return created;
   }
 
+  async updateMedicationForUser(
+    actorUserId: string,
+    actorRole: string,
+    medicationId: string,
+    patch: PatientMedicationPatch,
+    ipAddress?: string
+  ): Promise<PatientMedication | null> {
+    const updated = await this.repo.updateMedicationForUser(medicationId, actorUserId, patch);
+    await this.auditLogger?.record({
+      actorUserId,
+      actorRole,
+      action: 'patient_record.medication.update',
+      resourceType: 'patient_medication',
+      resourceId: medicationId,
+      category: 'personal_record',
+      outcome: updated ? 'allowed' : 'denied',
+      reasonCode: updated ? null : 'not_found_or_not_owner',
+      ipAddress
+    });
+    return updated;
+  }
+
   async deleteMedicationForUser(
     actorUserId: string,
     actorRole: string,
@@ -177,6 +224,28 @@ export class PatientRecordService {
       ipAddress
     });
     return created;
+  }
+
+  async updateAppointmentForUser(
+    actorUserId: string,
+    actorRole: string,
+    appointmentId: string,
+    patch: PatientAppointmentPatch,
+    ipAddress?: string
+  ): Promise<PatientAppointment | null> {
+    const updated = await this.repo.updateAppointmentForUser(appointmentId, actorUserId, patch);
+    await this.auditLogger?.record({
+      actorUserId,
+      actorRole,
+      action: 'patient_record.appointment.update',
+      resourceType: 'patient_appointment',
+      resourceId: appointmentId,
+      category: 'personal_record',
+      outcome: updated ? 'allowed' : 'denied',
+      reasonCode: updated ? null : 'not_found_or_not_owner',
+      ipAddress
+    });
+    return updated;
   }
 
   async deleteAppointmentForUser(
@@ -238,8 +307,13 @@ export class PatientRecordService {
 
     if (intent === 'medications') {
       const activeMeds = bundle.medications.filter((m) => m.active);
+      const inactiveCount = bundle.medications.length - activeMeds.length;
       if (activeMeds.length === 0) {
-        return `Não há medicamentos ativos registrados no seu prontuário no momento.\n\n${CATEGORY_B_PRIVACY_NOTE}`;
+        const historyNote =
+          inactiveCount > 0
+            ? ` (Você possui ${inactiveCount} medicamento(s) encerrado(s) no histórico.)`
+            : '';
+        return `Não há medicamentos em uso ativo registrados no seu prontuário no momento.${historyNote}\n\n${CATEGORY_B_PRIVACY_NOTE}`;
       }
       const lines = [
         'Medicamentos ativos registrados no seu prontuário:',
@@ -247,6 +321,9 @@ export class PatientRecordService {
           (m, idx) =>
             `${idx + 1}. ${m.medicationName} (${m.dosage}) — ${m.schedule} [Prescrito por: ${m.prescribedBy}]`
         ),
+        ...(inactiveCount > 0
+          ? [`\nHá também ${inactiveCount} medicamento(s) marcado(s) como encerrado(s) no seu histórico.`]
+          : []),
         '\nNunca altere ou interrompa seus medicamentos sem orientação presencial do seu médico ou farmacêutico.',
         CATEGORY_B_PRIVACY_NOTE
       ];

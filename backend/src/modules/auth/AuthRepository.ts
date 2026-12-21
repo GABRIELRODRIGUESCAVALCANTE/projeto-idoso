@@ -68,6 +68,8 @@ export interface AuthRepository {
     accepted: boolean;
   }): Promise<ConsentRecord>;
   getLatestConsent(userId: string): Promise<ConsentRecord | null>;
+  listConsentsByUser(userId: string): Promise<ConsentRecord[]>;
+  deleteUserById(userId: string): Promise<boolean>;
 }
 
 export function toPublicUser(user: UserRecord): PublicUser {
@@ -188,6 +190,24 @@ export class InMemoryAuthRepository implements AuthRepository {
     const list = this.consentsByUser.get(userId);
     if (!list || list.length === 0) return null;
     return list[list.length - 1] ?? null;
+  }
+
+  async listConsentsByUser(userId: string): Promise<ConsentRecord[]> {
+    return (this.consentsByUser.get(userId) ?? []).map((c) => ({ ...c }));
+  }
+
+  async deleteUserById(userId: string): Promise<boolean> {
+    const existing = this.usersById.get(userId);
+    if (!existing) return false;
+    this.usersById.delete(userId);
+    this.usersByEmail.delete(existing.email);
+    this.consentsByUser.delete(userId);
+    for (const [hash, session] of this.sessionsByHash.entries()) {
+      if (session.userId === userId) {
+        this.sessionsByHash.delete(hash);
+      }
+    }
+    return true;
   }
 }
 
@@ -449,5 +469,37 @@ export class PostgresAuthRepository implements AuthRepository {
       accepted: row.accepted,
       recordedAt: row.recorded_at.toISOString()
     };
+  }
+
+  async listConsentsByUser(userId: string): Promise<ConsentRecord[]> {
+    const res = await this.pool.query<{
+      id: string;
+      user_id: string;
+      term_version: string;
+      purpose: string;
+      legal_basis: string;
+      accepted: boolean;
+      recorded_at: Date;
+    }>(
+      `SELECT id, user_id, term_version, purpose, legal_basis, accepted, recorded_at
+       FROM user_consents
+       WHERE user_id = $1
+       ORDER BY recorded_at ASC`,
+      [userId]
+    );
+    return res.rows.map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      termVersion: row.term_version,
+      purpose: row.purpose,
+      legalBasis: row.legal_basis,
+      accepted: row.accepted,
+      recordedAt: row.recorded_at.toISOString()
+    }));
+  }
+
+  async deleteUserById(userId: string): Promise<boolean> {
+    const res = await this.pool.query('DELETE FROM users WHERE id = $1', [userId]);
+    return (res.rowCount ?? 0) > 0;
   }
 }

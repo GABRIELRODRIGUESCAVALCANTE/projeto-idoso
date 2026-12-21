@@ -57,8 +57,11 @@ export interface ConversationRepository {
   }): Promise<ConversationSummary>;
   listByUser(userId: string, options?: { limit?: number; offset?: number }): Promise<ConversationSummary[]>;
   findDetailByIdForUser(conversationId: string, userId: string): Promise<ConversationDetail | null>;
+  findMessageByIdForUser(messageId: string, userId: string): Promise<StoredMessage | null>;
+  listDetailsByUser(userId: string): Promise<ConversationDetail[]>;
   appendMessage(input: AppendMessageInput): Promise<StoredMessage>;
   deleteForUser(conversationId: string, userId: string): Promise<boolean>;
+  deleteAllForUser(userId: string): Promise<number>;
   purgeExpired(referenceDate?: Date): Promise<number>;
 }
 
@@ -122,6 +125,30 @@ export class InMemoryConversationRepository implements ConversationRepository {
     };
   }
 
+  async findMessageByIdForUser(messageId: string, userId: string): Promise<StoredMessage | null> {
+    for (const list of this.messages.values()) {
+      const found = list.find((m) => m.id === messageId && m.userId === userId);
+      if (found) {
+        return { ...found, sources: [...found.sources] };
+      }
+    }
+    return null;
+  }
+
+  async listDetailsByUser(userId: string): Promise<ConversationDetail[]> {
+    const summaries = [...this.conversations.values()]
+      .filter((c) => c.userId === userId)
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+
+    return summaries.map((conv) => ({
+      ...conv,
+      messages: (this.messages.get(conv.id) ?? []).map((m) => ({
+        ...m,
+        sources: [...m.sources]
+      }))
+    }));
+  }
+
   async appendMessage(input: AppendMessageInput): Promise<StoredMessage> {
     const conv = this.conversations.get(input.conversationId);
     if (!conv || conv.userId !== input.userId) {
@@ -163,6 +190,18 @@ export class InMemoryConversationRepository implements ConversationRepository {
     this.conversations.delete(conversationId);
     this.messages.delete(conversationId);
     return true;
+  }
+
+  async deleteAllForUser(userId: string): Promise<number> {
+    let deleted = 0;
+    for (const [id, conv] of this.conversations.entries()) {
+      if (conv.userId === userId) {
+        this.conversations.delete(id);
+        this.messages.delete(id);
+        deleted += 1;
+      }
+    }
+    return deleted;
   }
 
   async purgeExpired(referenceDate = new Date()): Promise<number> {
@@ -335,6 +374,67 @@ export class PostgresConversationRepository implements ConversationRepository {
     };
   }
 
+  async findMessageByIdForUser(messageId: string, userId: string): Promise<StoredMessage | null> {
+    const res = await this.pool.query<{
+      id: string;
+      conversation_id: string;
+      user_id: string;
+      role: 'user' | 'assistant';
+      content: string;
+      category: MessageCategory;
+      is_automated_response: boolean;
+      provider: string | null;
+      model: string | null;
+      sources_json: ValidatedSourceReference[];
+      disclaimer: string | null;
+      emergency_json: EmergencyAssessment | null;
+      created_at: Date;
+    }>(
+      `SELECT
+         id, conversation_id, user_id, role, content, category,
+         is_automated_response, provider, model, sources_json,
+         disclaimer, emergency_json, created_at
+       FROM messages
+       WHERE id = $1 AND user_id = $2
+       LIMIT 1`,
+      [messageId, userId]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      conversationId: row.conversation_id,
+      userId: row.user_id,
+      role: row.role,
+      content: row.content,
+      category: row.category,
+      isAutomatedResponse: row.is_automated_response,
+      provider: row.provider,
+      model: row.model,
+      sources: Array.isArray(row.sources_json) ? row.sources_json : [],
+      disclaimer: row.disclaimer,
+      emergency: row.emergency_json,
+      createdAt: row.created_at.toISOString()
+    };
+  }
+
+  async listDetailsByUser(userId: string): Promise<ConversationDetail[]> {
+    const convRes = await this.pool.query<{ id: string }>(
+      `SELECT id
+       FROM conversations
+       WHERE user_id = $1
+       ORDER BY updated_at DESC`,
+      [userId]
+    );
+
+    const results: ConversationDetail[] = [];
+    for (const row of convRes.rows) {
+      const detail = await this.findDetailByIdForUser(row.id, userId);
+      if (detail) results.push(detail);
+    }
+    return results;
+  }
+
   async appendMessage(input: AppendMessageInput): Promise<StoredMessage> {
     const id = crypto.randomUUID();
     const res = await this.pool.query<{
@@ -416,6 +516,11 @@ export class PostgresConversationRepository implements ConversationRepository {
       [conversationId, userId]
     );
     return (res.rowCount ?? 0) > 0;
+  }
+
+  async deleteAllForUser(userId: string): Promise<number> {
+    const res = await this.pool.query('DELETE FROM conversations WHERE user_id = $1', [userId]);
+    return res.rowCount ?? 0;
   }
 
   async purgeExpired(referenceDate = new Date()): Promise<number> {

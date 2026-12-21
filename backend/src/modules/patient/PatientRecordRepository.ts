@@ -33,6 +33,10 @@ export interface PatientAppointment {
   notesForPatient: string;
 }
 
+export type PatientExamPatch = Partial<Omit<PatientExam, 'id' | 'userId'>>;
+export type PatientMedicationPatch = Partial<Omit<PatientMedication, 'id' | 'userId'>>;
+export type PatientAppointmentPatch = Partial<Omit<PatientAppointment, 'id' | 'userId'>>;
+
 export interface PatientRecordsBundle {
   exams: PatientExam[];
   medications: PatientMedication[];
@@ -44,9 +48,35 @@ export interface PatientRecordRepository {
   addExam(input: Omit<PatientExam, 'id'>): Promise<PatientExam>;
   addMedication(input: Omit<PatientMedication, 'id'>): Promise<PatientMedication>;
   addAppointment(input: Omit<PatientAppointment, 'id'>): Promise<PatientAppointment>;
+  updateExamForUser(
+    id: string,
+    userId: string,
+    patch: PatientExamPatch
+  ): Promise<PatientExam | null>;
+  updateMedicationForUser(
+    id: string,
+    userId: string,
+    patch: PatientMedicationPatch
+  ): Promise<PatientMedication | null>;
+  updateAppointmentForUser(
+    id: string,
+    userId: string,
+    patch: PatientAppointmentPatch
+  ): Promise<PatientAppointment | null>;
   deleteExamForUser(id: string, userId: string): Promise<boolean>;
   deleteMedicationForUser(id: string, userId: string): Promise<boolean>;
   deleteAppointmentForUser(id: string, userId: string): Promise<boolean>;
+  deleteAllForUser(userId: string): Promise<void>;
+}
+
+function mergeDefined<T extends object, P extends Partial<T>>(target: T, patch: P): T {
+  const updated = { ...target };
+  for (const [key, value] of Object.entries(patch) as Array<[keyof T, T[keyof T]]>) {
+    if (value !== undefined) {
+      updated[key] = value;
+    }
+  }
+  return updated;
 }
 
 export class InMemoryPatientRecordRepository implements PatientRecordRepository {
@@ -91,6 +121,48 @@ export class InMemoryPatientRecordRepository implements PatientRecordRepository 
     return { ...record };
   }
 
+  async updateExamForUser(
+    id: string,
+    userId: string,
+    patch: PatientExamPatch
+  ): Promise<PatientExam | null> {
+    const list = this.exams.get(userId);
+    if (!list) return null;
+    const idx = list.findIndex((item) => item.id === id);
+    if (idx === -1) return null;
+    const updated = mergeDefined(list[idx]!, patch);
+    list[idx] = updated;
+    return { ...updated };
+  }
+
+  async updateMedicationForUser(
+    id: string,
+    userId: string,
+    patch: PatientMedicationPatch
+  ): Promise<PatientMedication | null> {
+    const list = this.medications.get(userId);
+    if (!list) return null;
+    const idx = list.findIndex((item) => item.id === id);
+    if (idx === -1) return null;
+    const updated = mergeDefined(list[idx]!, patch);
+    list[idx] = updated;
+    return { ...updated };
+  }
+
+  async updateAppointmentForUser(
+    id: string,
+    userId: string,
+    patch: PatientAppointmentPatch
+  ): Promise<PatientAppointment | null> {
+    const list = this.appointments.get(userId);
+    if (!list) return null;
+    const idx = list.findIndex((item) => item.id === id);
+    if (idx === -1) return null;
+    const updated = mergeDefined(list[idx]!, patch);
+    list[idx] = updated;
+    return { ...updated };
+  }
+
   async deleteExamForUser(id: string, userId: string): Promise<boolean> {
     const list = this.exams.get(userId);
     if (!list) return false;
@@ -116,6 +188,12 @@ export class InMemoryPatientRecordRepository implements PatientRecordRepository 
     if (idx === -1) return false;
     list.splice(idx, 1);
     return true;
+  }
+
+  async deleteAllForUser(userId: string): Promise<void> {
+    this.exams.delete(userId);
+    this.medications.delete(userId);
+    this.appointments.delete(userId);
   }
 }
 
@@ -262,6 +340,210 @@ export class PostgresPatientRecordRepository implements PatientRecordRepository 
     return { id, ...input };
   }
 
+  async updateExamForUser(
+    id: string,
+    userId: string,
+    patch: PatientExamPatch
+  ): Promise<PatientExam | null> {
+    const sets: string[] = [];
+    const values: unknown[] = [];
+
+    if (patch.examName !== undefined) {
+      values.push(patch.examName);
+      sets.push(`exam_name = $${values.length}`);
+    }
+    if (patch.performedAt !== undefined) {
+      values.push(new Date(patch.performedAt));
+      sets.push(`performed_at = $${values.length}`);
+    }
+    if (patch.status !== undefined) {
+      values.push(patch.status);
+      sets.push(`status = $${values.length}`);
+    }
+    if (patch.facility !== undefined) {
+      values.push(patch.facility);
+      sets.push(`facility = $${values.length}`);
+    }
+    if (patch.summaryForPatient !== undefined) {
+      values.push(patch.summaryForPatient);
+      sets.push(`summary_for_patient = $${values.length}`);
+    }
+
+    if (sets.length === 0) return null;
+
+    values.push(id, userId);
+    const idParam = values.length - 1;
+    const userParam = values.length;
+
+    const res = await this.pool.query<{
+      id: string;
+      user_id: string;
+      exam_name: string;
+      performed_at: Date;
+      status: PatientExam['status'];
+      facility: string;
+      summary_for_patient: string;
+    }>(
+      `UPDATE patient_exams
+       SET ${sets.join(', ')}
+       WHERE id = $${idParam} AND user_id = $${userParam}
+       RETURNING id, user_id, exam_name, performed_at, status, facility, summary_for_patient`,
+      values
+    );
+
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      userId: row.user_id,
+      examName: row.exam_name,
+      performedAt: row.performed_at.toISOString(),
+      status: row.status,
+      facility: row.facility,
+      summaryForPatient: row.summary_for_patient
+    };
+  }
+
+  async updateMedicationForUser(
+    id: string,
+    userId: string,
+    patch: PatientMedicationPatch
+  ): Promise<PatientMedication | null> {
+    const sets: string[] = [];
+    const values: unknown[] = [];
+
+    if (patch.medicationName !== undefined) {
+      values.push(patch.medicationName);
+      sets.push(`medication_name = $${values.length}`);
+    }
+    if (patch.dosage !== undefined) {
+      values.push(patch.dosage);
+      sets.push(`dosage = $${values.length}`);
+    }
+    if (patch.schedule !== undefined) {
+      values.push(patch.schedule);
+      sets.push(`schedule = $${values.length}`);
+    }
+    if (patch.prescribedBy !== undefined) {
+      values.push(patch.prescribedBy);
+      sets.push(`prescribed_by = $${values.length}`);
+    }
+    if (patch.active !== undefined) {
+      values.push(patch.active);
+      sets.push(`active = $${values.length}`);
+    }
+    if (patch.startedAt !== undefined) {
+      values.push(new Date(patch.startedAt));
+      sets.push(`started_at = $${values.length}`);
+    }
+
+    if (sets.length === 0) return null;
+
+    values.push(id, userId);
+    const idParam = values.length - 1;
+    const userParam = values.length;
+
+    const res = await this.pool.query<{
+      id: string;
+      user_id: string;
+      medication_name: string;
+      dosage: string;
+      schedule: string;
+      prescribed_by: string;
+      active: boolean;
+      started_at: Date;
+    }>(
+      `UPDATE patient_medications
+       SET ${sets.join(', ')}
+       WHERE id = $${idParam} AND user_id = $${userParam}
+       RETURNING id, user_id, medication_name, dosage, schedule, prescribed_by, active, started_at`,
+      values
+    );
+
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      userId: row.user_id,
+      medicationName: row.medication_name,
+      dosage: row.dosage,
+      schedule: row.schedule,
+      prescribedBy: row.prescribed_by,
+      active: row.active,
+      startedAt: row.started_at.toISOString()
+    };
+  }
+
+  async updateAppointmentForUser(
+    id: string,
+    userId: string,
+    patch: PatientAppointmentPatch
+  ): Promise<PatientAppointment | null> {
+    const sets: string[] = [];
+    const values: unknown[] = [];
+
+    if (patch.specialty !== undefined) {
+      values.push(patch.specialty);
+      sets.push(`specialty = $${values.length}`);
+    }
+    if (patch.professionalName !== undefined) {
+      values.push(patch.professionalName);
+      sets.push(`professional_name = $${values.length}`);
+    }
+    if (patch.facility !== undefined) {
+      values.push(patch.facility);
+      sets.push(`facility = $${values.length}`);
+    }
+    if (patch.appointmentAt !== undefined) {
+      values.push(new Date(patch.appointmentAt));
+      sets.push(`appointment_at = $${values.length}`);
+    }
+    if (patch.status !== undefined) {
+      values.push(patch.status);
+      sets.push(`status = $${values.length}`);
+    }
+    if (patch.notesForPatient !== undefined) {
+      values.push(patch.notesForPatient);
+      sets.push(`notes_for_patient = $${values.length}`);
+    }
+
+    if (sets.length === 0) return null;
+
+    values.push(id, userId);
+    const idParam = values.length - 1;
+    const userParam = values.length;
+
+    const res = await this.pool.query<{
+      id: string;
+      user_id: string;
+      specialty: string;
+      professional_name: string;
+      facility: string;
+      appointment_at: Date;
+      status: PatientAppointment['status'];
+      notes_for_patient: string;
+    }>(
+      `UPDATE patient_appointments
+       SET ${sets.join(', ')}
+       WHERE id = $${idParam} AND user_id = $${userParam}
+       RETURNING id, user_id, specialty, professional_name, facility, appointment_at, status, notes_for_patient`,
+      values
+    );
+
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      userId: row.user_id,
+      specialty: row.specialty,
+      professionalName: row.professional_name,
+      facility: row.facility,
+      appointmentAt: row.appointment_at.toISOString(),
+      status: row.status,
+      notesForPatient: row.notes_for_patient
+    };
+  }
+
   async deleteExamForUser(id: string, userId: string): Promise<boolean> {
     const res = await this.pool.query(
       'DELETE FROM patient_exams WHERE id = $1 AND user_id = $2',
@@ -284,5 +566,13 @@ export class PostgresPatientRecordRepository implements PatientRecordRepository 
       [id, userId]
     );
     return (res.rowCount ?? 0) > 0;
+  }
+
+  async deleteAllForUser(userId: string): Promise<void> {
+    await Promise.all([
+      this.pool.query('DELETE FROM patient_exams WHERE user_id = $1', [userId]),
+      this.pool.query('DELETE FROM patient_medications WHERE user_id = $1', [userId]),
+      this.pool.query('DELETE FROM patient_appointments WHERE user_id = $1', [userId])
+    ]);
   }
 }

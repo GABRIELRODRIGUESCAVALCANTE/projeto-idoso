@@ -10,8 +10,10 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "db:migrate": "tsx src/db/migrate.ts",
+    "db:seed": "tsx src/db/seed.ts",
     "test": "vitest run",
     "test:watch": "vitest",
+    "start:e2e": "tsx scripts/e2eServer.ts",
     "smoke:groq": "tsx scripts/testGroqSmoke.ts"
   },
   "dependencies": {

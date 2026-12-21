@@ -3,6 +3,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { UsageSummary } from '../../ai/UsageController.js';
 import type { AuditLogger } from '../../security/AuditLogger.js';
+import type { AnswerFeedbackRepository } from '../chat/AnswerFeedbackRepository.js';
 import type { ConversationRepository } from '../chat/ConversationRepository.js';
 
 const auditQuerySchema = z.object({
@@ -12,9 +13,15 @@ const auditQuerySchema = z.object({
 export interface AdminRoutesDeps {
   requireAdmin: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
   getUsageSummary: () => UsageSummary;
-  getProviderMeta: () => { provider: string; defaultModel: string; strictOutboundGuard: boolean };
+  getProviderMeta: () => {
+    provider: string;
+    defaultModel: string;
+    fallbackProvider: string | null;
+    strictOutboundGuard: boolean;
+  };
   auditLogger: AuditLogger;
   conversationRepo: ConversationRepository;
+  feedbackRepo: AnswerFeedbackRepository;
 }
 
 export async function registerAdminRoutes(
@@ -45,12 +52,16 @@ export async function registerAdminRoutes(
         ipAddress: request.ip
       });
 
-      const auditSummary = await deps.auditLogger.getSummary(request.query.limit);
+      const [auditSummary, feedbackSummary] = await Promise.all([
+        deps.auditLogger.getSummary(request.query.limit),
+        deps.feedbackRepo.getSummary()
+      ]);
       return {
         success: true,
         provider: deps.getProviderMeta(),
         usage: deps.getUsageSummary(),
-        audit: auditSummary
+        audit: auditSummary,
+        feedback: feedbackSummary
       };
     }
   );

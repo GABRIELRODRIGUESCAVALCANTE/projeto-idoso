@@ -117,21 +117,46 @@ export default function AdminPanel({ user, section, onNotify }: AdminPanelProps)
   };
 
   useEffect(() => {
+    let cancelled = false;
+
     if (activeSection === 'knowledge') {
-      void loadDocuments();
+      api
+        .listKnowledgeDocuments()
+        .then((list) => {
+          if (cancelled) return;
+          setDocuments(list);
+          setDocError(null);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setDocError(err instanceof ApiError ? err.message : 'Erro ao listar documentos.');
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingDocs(false);
+        });
     } else if (isAdmin) {
-      void loadUsage();
+      api
+        .getAdminUsage()
+        .then((res) => {
+          if (cancelled) return;
+          setUsageData(res);
+          setUsageError(null);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setUsageError(
+            err instanceof ApiError ? err.message : 'Erro ao carregar consumo e auditoria.'
+          );
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingUsage(false);
+        });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
+    return () => {
+      cancelled = true;
+    };
   }, [activeSection, isAdmin]);
-
-  useEffect(() => {
-    setDocPage(1);
-  }, [docSearch, docCategoryFilter, docStatusFilter]);
-
-  useEffect(() => {
-    setAuditPage(1);
-  }, [outcomeFilter]);
 
   useEffect(() => {
     if (!pendingDeleteDocId && !ingestOpen) return;
@@ -582,7 +607,10 @@ export default function AdminPanel({ user, section, onNotify }: AdminPanelProps)
                   id="kb-search"
                   type="search"
                   value={docSearch}
-                  onChange={(e) => setDocSearch(e.target.value)}
+                  onChange={(e) => {
+                    setDocSearch(e.target.value);
+                    setDocPage(1);
+                  }}
                   placeholder="Buscar por título, origem ou revisor…"
                   className="field pl-9 py-1.5 min-h-[38px] text-sm"
                 />
@@ -591,7 +619,10 @@ export default function AdminPanel({ user, section, onNotify }: AdminPanelProps)
               <select
                 aria-label="Filtrar por categoria"
                 value={docCategoryFilter}
-                onChange={(e) => setDocCategoryFilter(e.target.value)}
+                onChange={(e) => {
+                  setDocCategoryFilter(e.target.value);
+                  setDocPage(1);
+                }}
                 className="field w-auto min-h-[38px] py-1.5 text-xs sm:text-sm"
               >
                 <option value="all">Todas as categorias</option>
@@ -605,9 +636,10 @@ export default function AdminPanel({ user, section, onNotify }: AdminPanelProps)
               <select
                 aria-label="Filtrar por status"
                 value={docStatusFilter}
-                onChange={(e) =>
-                  setDocStatusFilter(e.target.value as 'all' | 'active' | 'inactive')
-                }
+                onChange={(e) => {
+                  setDocStatusFilter(e.target.value as 'all' | 'active' | 'inactive');
+                  setDocPage(1);
+                }}
                 className="field w-auto min-h-[38px] py-1.5 text-xs sm:text-sm"
               >
                 <option value="all">Todos os status</option>
@@ -844,6 +876,11 @@ export default function AdminPanel({ user, section, onNotify }: AdminPanelProps)
                   ? 'Outbound Guard estrito ativo'
                   : 'Outbound Guard padrão'}
               </p>
+              {usageData.provider.fallbackProvider && (
+                <p className="text-[11px] text-ink-muted mt-0.5">
+                  Reserva: <strong className="text-ink-soft">{usageData.provider.fallbackProvider}</strong>
+                </p>
+              )}
             </div>
 
             <div className="px-5 py-4 border-t sm:border-t-0 sm:border-l border-canvas-border">
@@ -998,6 +1035,91 @@ export default function AdminPanel({ user, section, onNotify }: AdminPanelProps)
             </section>
           </div>
 
+          {/* Clareza das respostas por documento-fonte (RAG) */}
+          {usageData.feedback && (
+            <section
+              aria-label="Clareza das respostas por documento-fonte"
+              className="panel overflow-hidden"
+            >
+              <div className="px-5 py-3.5 border-b border-canvas-border flex flex-wrap items-center justify-between gap-2 bg-white">
+                <div>
+                  <h2 className="font-display text-sm sm:text-base font-semibold text-ink">
+                    Clareza das respostas por documento-fonte (RAG)
+                  </h2>
+                  <p className="text-xs text-ink-muted mt-0.5">
+                    Avaliações &ldquo;Essa explicação ajudou?&rdquo; (sem texto livre) para
+                    priorizar melhorias editoriais na base revisada.
+                  </p>
+                </div>
+                <div className="text-xs text-ink-soft tabular-nums">
+                  {usageData.feedback.totalFeedback === 0 ? (
+                    <span className="text-ink-muted">Sem avaliações ainda</span>
+                  ) : (
+                    <span>
+                      Taxa geral:{' '}
+                      <strong className="font-semibold text-ink">
+                        {usageData.feedback.helpfulRate}%
+                      </strong>{' '}
+                      ({usageData.feedback.helpfulCount} sim · {usageData.feedback.notHelpfulCount}{' '}
+                      não)
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {usageData.feedback.byDocument.length === 0 ? (
+                <div className="px-5 py-8 text-center text-xs sm:text-sm text-ink-muted">
+                  Nenhuma avaliação vinculada a documentos da base foi registrada ainda.
+                </div>
+              ) : (
+                <div className="overflow-x-auto scroll-contain">
+                  <table className="w-full text-left text-xs sm:text-sm border-collapse">
+                    <thead>
+                      <tr className="border-b border-canvas-border bg-canvas/70 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                        <th className="py-2.5 pl-5 pr-3">Documento-fonte</th>
+                        <th className="py-2.5 px-3 text-right whitespace-nowrap">Ajudou</th>
+                        <th className="py-2.5 px-3 text-right whitespace-nowrap">Não ficou claro</th>
+                        <th className="py-2.5 pl-3 pr-5 whitespace-nowrap">Taxa de clareza</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-canvas-border">
+                      {usageData.feedback.byDocument.map((doc) => (
+                        <tr key={doc.documentId} className="hover:bg-canvas/40 transition-colors">
+                          <td className="py-3 pl-5 pr-3 font-medium text-ink">{doc.title}</td>
+                          <td className="py-3 px-3 text-right tabular-nums text-health-700 font-medium">
+                            {doc.helpfulCount}
+                          </td>
+                          <td className="py-3 px-3 text-right tabular-nums text-vault-700 font-medium">
+                            {doc.notHelpfulCount}
+                          </td>
+                          <td className="py-3 pl-3 pr-5 min-w-[160px]">
+                            <div className="flex items-center gap-2.5">
+                              <div className="flex-1 h-2 rounded-sm bg-canvas-subtle overflow-hidden">
+                                <div
+                                  className={`h-full rounded-sm ${
+                                    doc.helpfulRate >= 70
+                                      ? 'bg-health-600'
+                                      : doc.helpfulRate >= 40
+                                        ? 'bg-vault-600'
+                                        : 'bg-rose-600'
+                                  }`}
+                                  style={{ width: `${doc.helpfulRate}%` }}
+                                />
+                              </div>
+                              <span className="text-xs font-semibold text-ink tabular-nums w-9 text-right">
+                                {doc.helpfulRate}%
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
+
           {/* Tabela de eventos recentes de auditoria */}
           <section aria-label="Eventos recentes de auditoria" className="panel overflow-hidden">
             <div className="px-5 py-3.5 border-b border-canvas-border flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white">
@@ -1015,11 +1137,12 @@ export default function AdminPanel({ user, section, onNotify }: AdminPanelProps)
                 <select
                   aria-label="Filtrar eventos por resultado"
                   value={outcomeFilter}
-                  onChange={(e) =>
+                  onChange={(e) => {
                     setOutcomeFilter(
                       e.target.value as 'all' | 'allowed' | 'blocked' | 'denied' | 'error'
-                    )
-                  }
+                    );
+                    setAuditPage(1);
+                  }}
                   className="field w-auto min-h-[38px] py-1.5 text-xs"
                 >
                   <option value="all">Todos os resultados</option>

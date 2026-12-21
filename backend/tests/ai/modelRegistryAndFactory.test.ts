@@ -6,7 +6,7 @@ import {
   type AIModelInfo,
   type AIProvider
 } from '../../src/ai/index.js';
-import { loadEnvConfig } from '../../src/config/env.js';
+import { loadEnvConfig, type EnvConfig } from '../../src/config/env.js';
 import { SafeLogger } from '../../src/utils/safeLogger.js';
 
 function createStubProvider(models: AIModelInfo[], shouldFail = false): AIProvider {
@@ -96,13 +96,23 @@ describe('ModelRegistry & AIProviderFactory', () => {
     expect(groq.name).toBe('groq');
     expect(groq.defaultModel).toBe('openai/gpt-oss-20b');
 
-    // Provedor ainda não registrado gera erro tipado
-    const nvidiaEnv = loadEnvConfig({ AI_PROVIDER: 'nvidia-nim' });
-    expect(() => factory.create(nvidiaEnv)).toThrow(AIProviderError);
+    // Adaptadores built-in alternativos (Gemini e NVIDIA NIM)
+    const geminiEnv = loadEnvConfig({ AI_PROVIDER: 'gemini' });
+    expect(factory.create(geminiEnv).name).toBe('gemini');
 
-    // Registro plugável de provedor futuro (ex.: NVIDIA NIM)
-    const customStub = { ...createStubProvider([]), name: 'nvidia-nim' };
-    factory.register('nvidia-nim', () => customStub);
+    const nvidiaEnv = loadEnvConfig({ AI_PROVIDER: 'nvidia-nim' });
     expect(factory.create(nvidiaEnv).name).toBe('nvidia-nim');
+
+    // Provedor não registrado gera erro tipado
+    expect(() =>
+      factory.create({ ...env, AI_PROVIDER: 'nao-registrado' as EnvConfig['AI_PROVIDER'] })
+    ).toThrow(AIProviderError);
+
+    // Registro plugável de provedor customizado
+    const customStub = { ...createStubProvider([]), name: 'custom-clinical' };
+    factory.register('custom-clinical', () => customStub);
+    expect(
+      factory.create({ ...env, AI_PROVIDER: 'custom-clinical' as EnvConfig['AI_PROVIDER'] }).name
+    ).toBe('custom-clinical');
   });
 });

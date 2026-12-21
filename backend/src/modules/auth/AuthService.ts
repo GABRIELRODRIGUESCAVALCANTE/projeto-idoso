@@ -164,6 +164,24 @@ export class AuthService {
     return record;
   }
 
+  async listConsents(userId: string): Promise<ConsentRecord[]> {
+    return this.repo.listConsentsByUser(userId);
+  }
+
+  async verifyUserPassword(userId: string, password: string): Promise<boolean> {
+    const user = await this.repo.findUserById(userId);
+    if (!user) return false;
+    return verifyPassword(password, user.passwordHash);
+  }
+
+  async deleteUserAccount(userId: string): Promise<boolean> {
+    const deleted = await this.repo.deleteUserById(userId);
+    if (deleted) {
+      this.logger.info('lgpd.account.deleted');
+    }
+    return deleted;
+  }
+
   private async createSessionForUser(
     userId: string
   ): Promise<{ rawSessionToken: string; csrfToken: string; expiresAt: Date }> {

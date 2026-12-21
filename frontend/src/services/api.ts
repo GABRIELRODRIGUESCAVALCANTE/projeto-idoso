@@ -1,4 +1,5 @@
 import type {
+  AccountExportData,
   AdminUsageResponse,
   AIStatusResponse,
   ChatStreamEvent,
@@ -181,6 +182,13 @@ export const api = {
     await requestJson<{ success: boolean }>(`/api/ai/conversations/${id}`, { method: 'DELETE' });
   },
 
+  async submitMessageFeedback(messageId: string, helpful: boolean): Promise<void> {
+    await requestJson<{ success: boolean }>(`/api/ai/messages/${messageId}/feedback`, {
+      method: 'POST',
+      body: { helpful }
+    });
+  },
+
   async getPatientRecords(): Promise<{ privacyNote: string; records: PatientRecordsBundle }> {
     const res = await requestJson<{
       success: boolean;
@@ -200,6 +208,23 @@ export const api = {
     const res = await requestJson<{ success: boolean; exam: PatientExam }>(
       '/api/patient/records/exams',
       { method: 'POST', body: payload }
+    );
+    return res.exam;
+  },
+
+  async updatePatientExam(
+    id: string,
+    patch: Partial<{
+      examName: string;
+      performedAt: string;
+      status: 'disponivel' | 'em_analise' | 'agendado';
+      facility: string;
+      summaryForPatient: string;
+    }>
+  ): Promise<PatientExam> {
+    const res = await requestJson<{ success: boolean; exam: PatientExam }>(
+      `/api/patient/records/exams/${id}`,
+      { method: 'PATCH', body: patch }
     );
     return res.exam;
   },
@@ -225,6 +250,24 @@ export const api = {
     return res.medication;
   },
 
+  async updatePatientMedication(
+    id: string,
+    patch: Partial<{
+      medicationName: string;
+      dosage: string;
+      schedule: string;
+      prescribedBy: string;
+      active: boolean;
+      startedAt: string;
+    }>
+  ): Promise<PatientMedication> {
+    const res = await requestJson<{ success: boolean; medication: PatientMedication }>(
+      `/api/patient/records/medications/${id}`,
+      { method: 'PATCH', body: patch }
+    );
+    return res.medication;
+  },
+
   async deletePatientMedication(id: string): Promise<void> {
     await requestJson<{ success: boolean }>(`/api/patient/records/medications/${id}`, {
       method: 'DELETE'
@@ -246,10 +289,43 @@ export const api = {
     return res.appointment;
   },
 
+  async updatePatientAppointment(
+    id: string,
+    patch: Partial<{
+      specialty: string;
+      professionalName: string;
+      facility: string;
+      appointmentAt: string;
+      status: 'realizada' | 'agendada' | 'cancelada';
+      notesForPatient: string;
+    }>
+  ): Promise<PatientAppointment> {
+    const res = await requestJson<{ success: boolean; appointment: PatientAppointment }>(
+      `/api/patient/records/appointments/${id}`,
+      { method: 'PATCH', body: patch }
+    );
+    return res.appointment;
+  },
+
   async deletePatientAppointment(id: string): Promise<void> {
     await requestJson<{ success: boolean }>(`/api/patient/records/appointments/${id}`, {
       method: 'DELETE'
     });
+  },
+
+  async exportAccountData(): Promise<AccountExportData> {
+    const res = await requestJson<{ success: boolean; export: AccountExportData }>(
+      '/api/account/export'
+    );
+    return res.export;
+  },
+
+  async deleteAccount(password: string): Promise<void> {
+    await requestJson<{ success: boolean; message: string }>('/api/account', {
+      method: 'DELETE',
+      body: { password }
+    });
+    setCsrfToken(null);
   },
 
   async listKnowledgeDocuments(): Promise<KnowledgeDocumentSummary[]> {

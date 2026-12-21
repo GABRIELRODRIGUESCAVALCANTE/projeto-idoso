@@ -31,7 +31,7 @@ export default function ToastViewport({ toasts, onDismiss }: ToastViewportProps)
     <div
       aria-live="polite"
       aria-atomic="false"
-      className="fixed bottom-4 right-4 left-4 sm:left-auto z-50 flex flex-col gap-2 sm:w-96 pointer-events-none"
+      className="no-print fixed bottom-4 right-4 left-4 sm:left-auto z-50 flex flex-col gap-2 sm:w-96 pointer-events-none"
     >
       {toasts.map((toast) => {
         const Icon =

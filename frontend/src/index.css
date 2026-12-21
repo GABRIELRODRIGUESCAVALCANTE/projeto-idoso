@@ -258,7 +258,7 @@
   border-color: #FACC15 !important;
 }
 
-.high-contrast button,
+.high-contrast button:not(.backdrop-dismiss),
 .high-contrast a[href]:not(.plain-link) {
   border: 2px solid #FACC15 !important;
 }
@@ -289,4 +289,72 @@
 .high-contrast input::placeholder,
 .high-contrast textarea::placeholder {
   color: #CBD5E1 !important;
+}
+
+/* ========================================================
+   IMPRESSÃO DA FICHA DE SAÚDE (100% LOCAL, P&B E LEGÍVEL)
+   ======================================================== */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html {
+    font-size: 105% !important;
+  }
+
+  body,
+  .high-contrast body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  aside,
+  header,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+
+  .print-sheet-overlay {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .print-sheet-dialog {
+    position: static !important;
+    max-width: none !important;
+    max-height: none !important;
+    width: 100% !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .printable-health-sheet,
+  .printable-health-sheet * {
+    background: transparent !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border-color: #64748B !important;
+  }
+
+  .printable-health-sheet {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  .print-section {
+    break-inside: auto;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }

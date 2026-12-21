@@ -151,6 +151,15 @@ export default function App() {
     notify('info', 'Sessão encerrada com segurança.');
   };
 
+  const handleAccountDeleted = () => {
+    setUser(null);
+    setConsent(null);
+    setActiveSection('chat');
+    setPrivacyModalOpen(false);
+    setMobileSidebarOpen(false);
+    notify('info', 'Sua conta e seus dados foram excluídos definitivamente.');
+  };
+
   const handleAskEducationalTopic = (question: string) => {
     setQueuedPrompt(question);
     setActiveSection('chat');
@@ -177,6 +186,7 @@ export default function App() {
     if (activeSection === 'records') {
       return (
         <PatientRecordsPanel
+          patientName={user.fullName}
           onAskEducationalTopic={handleAskEducationalTopic}
           onNotify={notify}
         />
@@ -271,8 +281,11 @@ export default function App() {
       <ConsentModal
         isOpen={needsInitialConsent || privacyModalOpen}
         required={needsInitialConsent}
+        canManageAccount={Boolean(user && !needsInitialConsent)}
         onClose={() => setPrivacyModalOpen(false)}
         onAccept={handleAcceptConsent}
+        onNotify={notify}
+        onAccountDeleted={handleAccountDeleted}
       />
 
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />

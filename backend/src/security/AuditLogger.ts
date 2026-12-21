@@ -41,6 +41,7 @@ export interface AuditRepository {
   insert(event: Omit<AuditEventRecord, 'id' | 'createdAt'>): Promise<AuditEventRecord>;
   getSummary(limit?: number): Promise<AuditSummary>;
   listRecent(limit?: number): Promise<AuditEventRecord[]>;
+  anonymizeActor(userId: string): Promise<void>;
 }
 
 function hashIp(ip?: string | null): string | null {
@@ -91,6 +92,14 @@ export class InMemoryAuditRepository implements AuditRepository {
       byAction,
       recentEvents: await this.listRecent(limit)
     };
+  }
+
+  async anonymizeActor(userId: string): Promise<void> {
+    for (const evt of this.events) {
+      if (evt.actorUserId === userId) {
+        evt.actorUserId = null;
+      }
+    }
   }
 }
 
@@ -202,6 +211,12 @@ export class PostgresAuditRepository implements AuditRepository {
       recentEvents
     };
   }
+
+  async anonymizeActor(userId: string): Promise<void> {
+    await this.pool.query('UPDATE audit_logs SET actor_user_id = NULL WHERE actor_user_id = $1', [
+      userId
+    ]);
+  }
 }
 
 /**
@@ -252,5 +267,9 @@ export class AuditLogger {
 
   async getSummary(limit = 20): Promise<AuditSummary> {
     return this.repo.getSummary(limit);
+  }
+
+  async anonymizeActor(userId: string): Promise<void> {
+    await this.repo.anonymizeActor(userId);
   }
 }

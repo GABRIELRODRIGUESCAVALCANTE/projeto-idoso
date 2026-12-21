@@ -2,7 +2,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { isAIProviderError, type AIProvider, type ModelRegistry } from '../../ai/index.js';
+import type { AuditLogger } from '../../security/AuditLogger.js';
+import type { AnswerFeedbackRepository } from './AnswerFeedbackRepository.js';
 import type { ChatService } from './ChatService.js';
+import type { ConversationRepository } from './ConversationRepository.js';
 
 const chatBodySchema = z.object({
   message: z
@@ -30,8 +33,19 @@ const conversationIdParamSchema = z.object({
   id: z.string().uuid('Identificador de conversa inválido.')
 });
 
+const messageIdParamSchema = z.object({
+  id: z.string().uuid('Identificador de mensagem inválido.')
+});
+
+const feedbackBodySchema = z.object({
+  helpful: z.boolean()
+});
+
 export interface ChatRoutesDeps {
   chatService: ChatService;
+  conversationRepo: ConversationRepository;
+  feedbackRepo: AnswerFeedbackRepository;
+  auditLogger: AuditLogger;
   aiProvider: AIProvider;
   modelRegistry: ModelRegistry;
   checkDatabaseStatus: () => Promise<{ mode: 'postgres' | 'memory'; connected: boolean }>;
@@ -282,6 +296,80 @@ export async function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesD
       return {
         success: true,
         deletedId: request.params.id
+      };
+    }
+  );
+
+  // Avaliação de clareza ("Essa explicação ajudou?") sem texto livre (apenas Categoria A)
+  typedApp.post(
+    '/api/ai/messages/:id/feedback',
+    {
+      preHandler: [deps.requireAuth],
+      schema: {
+        tags: ['IA & Saúde'],
+        summary:
+          'Registra se uma resposta educativa (Categoria A) ficou clara (sem texto livre, apenas dono)',
+        params: messageIdParamSchema,
+        body: feedbackBodySchema
+      }
+    },
+    async (request, reply) => {
+      const ctx = request.authContext!;
+      const message = await deps.conversationRepo.findMessageByIdForUser(
+        request.params.id,
+        ctx.user.id
+      );
+
+      if (!message) {
+        await deps.auditLogger.record({
+          actorUserId: ctx.user.id,
+          actorRole: ctx.user.role,
+          action: 'chat.feedback',
+          resourceType: 'message',
+          resourceId: request.params.id,
+          category: 'general_health',
+          outcome: 'denied',
+          reasonCode: 'message_not_found_or_not_owner',
+          ipAddress: request.ip
+        });
+        return reply.status(404).send({
+          success: false,
+          code: 'MESSAGE_NOT_FOUND',
+          error: 'Mensagem não encontrada na sua conta.'
+        });
+      }
+
+      if (message.role !== 'assistant' || message.category !== 'general_health') {
+        return reply.status(400).send({
+          success: false,
+          code: 'FEEDBACK_NOT_ALLOWED',
+          error:
+            'A avaliação de clareza está disponível apenas para respostas educativas da Categoria A.'
+        });
+      }
+
+      const feedback = await deps.feedbackRepo.upsertFeedback({
+        messageId: message.id,
+        userId: ctx.user.id,
+        helpful: request.body.helpful,
+        sources: message.sources.map((s) => ({ documentId: s.documentId, title: s.title }))
+      });
+
+      await deps.auditLogger.record({
+        actorUserId: ctx.user.id,
+        actorRole: ctx.user.role,
+        action: 'chat.feedback',
+        resourceType: 'message',
+        resourceId: message.id,
+        category: 'general_health',
+        outcome: 'allowed',
+        reasonCode: request.body.helpful ? 'helpful' : 'not_helpful',
+        ipAddress: request.ip
+      });
+
+      return {
+        success: true,
+        feedback
       };
     }
   );

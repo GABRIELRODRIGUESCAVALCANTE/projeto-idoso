@@ -173,4 +173,197 @@ describe('Categoria B — Cadastro e exclusão de registros do paciente (isolame
 
     await app.close();
   });
+
+  it('permite editar registros e encerrar/retomar medicamento com proteção anti-IDOR, CSRF e zero envio à IA', async () => {
+    const externalAI = createZeroCallAI();
+    const { app, auditLogger } = await buildApp({
+      env: loadEnvConfig({ NODE_ENV: 'test' }),
+      aiProvider: externalAI,
+      seedDefaultKnowledge: false,
+      logger: new SafeLogger(() => {})
+    });
+
+    const pacienteA = await registerUser(app, 'editor.a@teste.local', 'Editor A Fictício');
+    const pacienteB = await registerUser(app, 'editor.b@teste.local', 'Editor B Fictício');
+
+    const examId = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/patient/records/exams',
+        headers: { cookie: pacienteA.cookie, 'x-csrf-token': pacienteA.csrfToken },
+        payload: {
+          examName: 'Colesterol Total',
+          performedAt: '2026-12-01T00:00:00.000Z',
+          status: 'agendado',
+          facility: 'UBS Norte',
+          summaryForPatient: 'Jejum conforme pedido.'
+        }
+      })
+    ).json().exam.id as string;
+
+    const medId = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/patient/records/medications',
+        headers: { cookie: pacienteA.cookie, 'x-csrf-token': pacienteA.csrfToken },
+        payload: {
+          medicationName: 'Suplemento Ferro Exemplo',
+          dosage: '40 mg',
+          schedule: '1 comprimido após o jantar',
+          prescribedBy: 'Dra. Carla Exemplo',
+          active: true,
+          startedAt: '2026-10-01T00:00:00.000Z'
+        }
+      })
+    ).json().medication.id as string;
+
+    const apptId = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/patient/records/appointments',
+        headers: { cookie: pacienteA.cookie, 'x-csrf-token': pacienteA.csrfToken },
+        payload: {
+          specialty: 'Cardiologia',
+          professionalName: 'Dr. Marcos Exemplo',
+          facility: 'Ambulatório Central',
+          appointmentAt: '2026-12-20T09:00:00.000Z',
+          status: 'agendada',
+          notesForPatient: 'Levar exames recentes.'
+        }
+      })
+    ).json().appointment.id as string;
+
+    // 1. PATCH sem token CSRF deve ser recusado com 403
+    const noCsrfRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/patient/records/exams/${examId}`,
+      headers: { cookie: pacienteA.cookie },
+      payload: { status: 'disponivel' }
+    });
+    expect(noCsrfRes.statusCode).toBe(403);
+
+    // 2. PATCH com payload vazio deve ser recusado com 400
+    const emptyPatchRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/patient/records/exams/${examId}`,
+      headers: { cookie: pacienteA.cookie, 'x-csrf-token': pacienteA.csrfToken },
+      payload: {}
+    });
+    expect(emptyPatchRes.statusCode).toBe(400);
+
+    // 3. Paciente B tenta editar registros do Paciente A -> 404 (Anti-IDOR) e nada muda
+    const idorExam = await app.inject({
+      method: 'PATCH',
+      url: `/api/patient/records/exams/${examId}`,
+      headers: { cookie: pacienteB.cookie, 'x-csrf-token': pacienteB.csrfToken },
+      payload: { status: 'disponivel', facility: 'Invasão' }
+    });
+    expect(idorExam.statusCode).toBe(404);
+
+    const idorMed = await app.inject({
+      method: 'PATCH',
+      url: `/api/patient/records/medications/${medId}`,
+      headers: { cookie: pacienteB.cookie, 'x-csrf-token': pacienteB.csrfToken },
+      payload: { active: false }
+    });
+    expect(idorMed.statusCode).toBe(404);
+
+    const idorAppt = await app.inject({
+      method: 'PATCH',
+      url: `/api/patient/records/appointments/${apptId}`,
+      headers: { cookie: pacienteB.cookie, 'x-csrf-token': pacienteB.csrfToken },
+      payload: { status: 'cancelada' }
+    });
+    expect(idorAppt.statusCode).toBe(404);
+
+    // Confirma que os dados do Paciente A não foram alterados por Paciente B
+    const beforeOwnEdit = await app.inject({
+      method: 'GET',
+      url: '/api/patient/records',
+      headers: { cookie: pacienteA.cookie }
+    });
+    expect(beforeOwnEdit.json().records.exams[0].status).toBe('agendado');
+    expect(beforeOwnEdit.json().records.medications[0].active).toBe(true);
+    expect(beforeOwnEdit.json().records.appointments[0].status).toBe('agendada');
+
+    // 4. Paciente A edita exame, encerra medicamento e atualiza consulta -> 200
+    const editExam = await app.inject({
+      method: 'PATCH',
+      url: `/api/patient/records/exams/${examId}`,
+      headers: { cookie: pacienteA.cookie, 'x-csrf-token': pacienteA.csrfToken },
+      payload: { status: 'disponivel', summaryForPatient: 'Resultado retirado na UBS.' }
+    });
+    expect(editExam.statusCode).toBe(200);
+    expect(editExam.json().exam.status).toBe('disponivel');
+    expect(editExam.json().exam.examName).toBe('Colesterol Total');
+
+    const disableMed = await app.inject({
+      method: 'PATCH',
+      url: `/api/patient/records/medications/${medId}`,
+      headers: { cookie: pacienteA.cookie, 'x-csrf-token': pacienteA.csrfToken },
+      payload: { active: false, dosage: '40 mg (encerrado)' }
+    });
+    expect(disableMed.statusCode).toBe(200);
+    expect(disableMed.json().medication.active).toBe(false);
+
+    const editAppt = await app.inject({
+      method: 'PATCH',
+      url: `/api/patient/records/appointments/${apptId}`,
+      headers: { cookie: pacienteA.cookie, 'x-csrf-token': pacienteA.csrfToken },
+      payload: { status: 'realizada', notesForPatient: 'Retorno em 3 meses.' }
+    });
+    expect(editAppt.statusCode).toBe(200);
+    expect(editAppt.json().appointment.status).toBe('realizada');
+
+    // 5. Chat local reflete que não há medicamentos ativos (e menciona encerrado) sem acionar IA
+    const chatAfterDisable = await app.inject({
+      method: 'POST',
+      url: '/api/ai/chat',
+      headers: { cookie: pacienteA.cookie, 'x-csrf-token': pacienteA.csrfToken },
+      payload: { message: 'Quais medicamentos estão registrados no meu prontuário?' }
+    });
+    expect(chatAfterDisable.statusCode).toBe(200);
+    expect(chatAfterDisable.json().data.category).toBe('personal_record');
+    expect(chatAfterDisable.json().data.assistantMessage.content).toContain(
+      'Não há medicamentos em uso ativo'
+    );
+    expect(chatAfterDisable.json().data.assistantMessage.content).toContain('encerrado');
+
+    // 6. Retoma o medicamento (active: true) -> volta a aparecer no chat local
+    const resumeMed = await app.inject({
+      method: 'PATCH',
+      url: `/api/patient/records/medications/${medId}`,
+      headers: { cookie: pacienteA.cookie, 'x-csrf-token': pacienteA.csrfToken },
+      payload: { active: true }
+    });
+    expect(resumeMed.statusCode).toBe(200);
+    expect(resumeMed.json().medication.active).toBe(true);
+
+    const chatAfterResume = await app.inject({
+      method: 'POST',
+      url: '/api/ai/chat',
+      headers: { cookie: pacienteA.cookie, 'x-csrf-token': pacienteA.csrfToken },
+      payload: { message: 'Quais medicamentos estão registrados no meu prontuário?' }
+    });
+    expect(chatAfterResume.statusCode).toBe(200);
+    expect(chatAfterResume.json().data.assistantMessage.content).toContain(
+      'Suplemento Ferro Exemplo'
+    );
+
+    // 7. Garantia absoluta: ZERO chamadas ao provedor de IA externo
+    expect(externalAI.chat).not.toHaveBeenCalled();
+    expect(externalAI.chatStream).not.toHaveBeenCalled();
+
+    // 8. Auditoria registrou updates e bloqueios sem expor dados clínicos
+    const audit = await auditLogger.getSummary(40);
+    const serialized = JSON.stringify(audit);
+    expect(serialized).not.toContain('Colesterol Total');
+    expect(serialized).not.toContain('Suplemento Ferro Exemplo');
+    expect(serialized).not.toContain('Dr. Marcos Exemplo');
+    expect(audit.byAction['patient_record.exam.update']).toBe(2); // 1 denied + 1 allowed
+    expect(audit.byAction['patient_record.medication.update']).toBe(3); // 1 denied + 2 allowed
+    expect(audit.byAction['patient_record.appointment.update']).toBe(2); // 1 denied + 1 allowed
+
+    await app.close();
+  });
 });

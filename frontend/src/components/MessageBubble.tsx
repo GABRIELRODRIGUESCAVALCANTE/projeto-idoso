@@ -5,6 +5,8 @@ import {
   Copy,
   Lock,
   ShieldAlert,
+  ThumbsDown,
+  ThumbsUp,
   Volume2,
   VolumeX
 } from 'lucide-react';
@@ -20,6 +22,8 @@ interface MessageBubbleProps {
   onToggleSpeak: (messageId: string, text: string) => void;
   onCopied?: () => void;
   insufficientSources?: boolean;
+  feedbackValue?: boolean | null;
+  onFeedback?: (messageId: string, helpful: boolean) => void;
 }
 
 function formatTime(iso: string): string {
@@ -34,7 +38,9 @@ export default function MessageBubble({
   isSpeaking,
   onToggleSpeak,
   onCopied,
-  insufficientSources = false
+  insufficientSources = false,
+  feedbackValue = null,
+  onFeedback
 }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
 
@@ -175,6 +181,46 @@ export default function MessageBubble({
                 </span>
                 {copied ? 'Copiado' : 'Copiar'}
               </button>
+
+              {message.category === 'general_health' &&
+                !message.id.startsWith('temp-') &&
+                onFeedback && (
+                  <div
+                    role="group"
+                    aria-label="Avaliar se a explicação ajudou"
+                    className="inline-flex items-center gap-1 ml-1 pl-2 border-l border-canvas-border"
+                  >
+                    <span className="text-xs text-ink-muted hidden sm:inline mr-0.5">Ajudou?</span>
+                    <button
+                      type="button"
+                      aria-pressed={feedbackValue === true}
+                      aria-label="Sim, a explicação ajudou"
+                      onClick={() => onFeedback(message.id, true)}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 min-h-[34px] text-xs font-medium border transition-colors ${
+                        feedbackValue === true
+                          ? 'bg-health-50 text-health-800 border-health-200'
+                          : 'bg-transparent text-ink-muted border-transparent hover:bg-canvas-subtle hover:text-ink'
+                      }`}
+                    >
+                      <ThumbsUp className="w-3.5 h-3.5" />
+                      <span>Sim</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={feedbackValue === false}
+                      aria-label="Não, a explicação não ficou clara"
+                      onClick={() => onFeedback(message.id, false)}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 min-h-[34px] text-xs font-medium border transition-colors ${
+                        feedbackValue === false
+                          ? 'bg-vault-50 text-vault-700 border-vault-200'
+                          : 'bg-transparent text-ink-muted border-transparent hover:bg-canvas-subtle hover:text-ink'
+                      }`}
+                    >
+                      <ThumbsDown className="w-3.5 h-3.5" />
+                      <span>Não</span>
+                    </button>
+                  </div>
+                )}
             </div>
 
             <p className="text-[11px] text-ink-muted">

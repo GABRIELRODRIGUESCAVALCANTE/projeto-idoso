@@ -15,6 +15,7 @@ import {
 } from 'fastify-type-provider-zod';
 import {
   createAIProvider,
+  FallbackAIProvider,
   isAIProviderError,
   ModelRegistry,
   UsageController,
@@ -30,11 +31,17 @@ import {
 } from './modules/auth/AuthRepository.js';
 import { AuthError, AuthService } from './modules/auth/AuthService.js';
 import { registerAuthRoutes } from './modules/auth/authRoutes.js';
+import { registerAccountRoutes } from './modules/account/accountRoutes.js';
 import {
   InMemoryConversationRepository,
   PostgresConversationRepository,
   type ConversationRepository
 } from './modules/chat/ConversationRepository.js';
+import {
+  InMemoryAnswerFeedbackRepository,
+  PostgresAnswerFeedbackRepository,
+  type AnswerFeedbackRepository
+} from './modules/chat/AnswerFeedbackRepository.js';
 import { ChatDomainError, ChatService, type RagRetriever } from './modules/chat/ChatService.js';
 import { registerChatRoutes } from './modules/chat/chatRoutes.js';
 import { registerKnowledgeRoutes } from './modules/knowledge/knowledgeRoutes.js';
@@ -232,6 +239,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltAppC
   let dbClient: DatabaseClient | null = null;
   let authRepo: AuthRepository;
   let conversationRepo: ConversationRepository;
+  let feedbackRepo: AnswerFeedbackRepository;
   let vectorStore: VectorStore;
   let patientRecordRepo: PatientRecordRepository;
   let auditRepo: AuditRepository;
@@ -241,6 +249,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltAppC
     authRepo = options.authRepo ?? new PostgresAuthRepository(dbClient.pool);
     conversationRepo =
       options.conversationRepo ?? new PostgresConversationRepository(dbClient.pool);
+    feedbackRepo = new PostgresAnswerFeedbackRepository(dbClient.pool);
     vectorStore = options.vectorStore ?? new PostgresVectorStore(dbClient.pool);
     patientRecordRepo =
       options.patientRecordRepo ?? new PostgresPatientRecordRepository(dbClient.pool);
@@ -248,6 +257,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltAppC
   } else {
     authRepo = options.authRepo ?? new InMemoryAuthRepository();
     conversationRepo = options.conversationRepo ?? new InMemoryConversationRepository();
+    feedbackRepo = new InMemoryAnswerFeedbackRepository();
     vectorStore = options.vectorStore ?? new InMemoryVectorStore();
     patientRecordRepo = options.patientRecordRepo ?? new InMemoryPatientRecordRepository();
     auditRepo = options.auditRepo ?? new InMemoryAuditRepository();
@@ -450,6 +460,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltAppC
   }));
 
   await registerAuthRoutes(app, { authService, env, requireAuth });
+  await registerAccountRoutes(app, {
+    authService,
+    conversationRepo,
+    feedbackRepo,
+    patientRecordRepo,
+    auditLogger,
+    env,
+    requireAuth
+  });
   await registerPatientRoutes(app, { patientRecordService, requireAuth });
   await registerKnowledgeRoutes(app, { ragService, requireAdminOrReviewer });
   await registerAdminRoutes(app, {
@@ -458,13 +477,19 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltAppC
     getProviderMeta: () => ({
       provider: aiProvider.name,
       defaultModel: aiProvider.defaultModel,
+      fallbackProvider:
+        rawAiProvider instanceof FallbackAIProvider ? rawAiProvider.getFallbackProviderName() : null,
       strictOutboundGuard: env.OUTBOUND_DATA_GUARD_STRICT
     }),
     auditLogger,
-    conversationRepo
+    conversationRepo,
+    feedbackRepo
   });
   await registerChatRoutes(app, {
     chatService,
+    conversationRepo,
+    feedbackRepo,
+    auditLogger,
     aiProvider,
     modelRegistry,
     checkDatabaseStatus: async () =>

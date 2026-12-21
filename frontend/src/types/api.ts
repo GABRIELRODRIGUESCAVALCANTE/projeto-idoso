@@ -169,6 +169,15 @@ export interface PatientRecordsBundle {
   appointments: PatientAppointment[];
 }
 
+export interface AccountExportData {
+  exportedAt: string;
+  lgpdNotice: string;
+  profile: PublicUser;
+  consents: ConsentRecord[];
+  conversations: ConversationDetail[];
+  patientRecords: PatientRecordsBundle;
+}
+
 export interface KnowledgeDocumentSummary {
   id: string;
   title: string;
@@ -185,11 +194,29 @@ export interface KnowledgeDocumentSummary {
   updatedAt: string;
 }
 
+export interface DocumentFeedbackStat {
+  documentId: string;
+  title: string;
+  helpfulCount: number;
+  notHelpfulCount: number;
+  totalCount: number;
+  helpfulRate: number;
+}
+
+export interface AnswerFeedbackSummary {
+  totalFeedback: number;
+  helpfulCount: number;
+  notHelpfulCount: number;
+  helpfulRate: number | null;
+  byDocument: DocumentFeedbackStat[];
+}
+
 export interface AdminUsageResponse {
   success: boolean;
   provider: {
     provider: string;
     defaultModel: string;
+    fallbackProvider?: string | null;
     strictOutboundGuard: boolean;
   };
   usage: {
@@ -225,4 +252,5 @@ export interface AdminUsageResponse {
       createdAt: string;
     }>;
   };
+  feedback?: AnswerFeedbackSummary;
 }

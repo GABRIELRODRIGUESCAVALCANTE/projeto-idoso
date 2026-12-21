@@ -291,12 +291,16 @@ export default function Sidebar({
           role="dialog"
           aria-modal="true"
           aria-label="Menu de navegação"
-          className="fixed inset-0 z-50 lg:hidden flex bg-ink/40"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) onCloseMobile();
-          }}
+          className="fixed inset-0 z-50 lg:hidden flex"
         >
-          <div className="w-72 max-w-[84vw] h-full shadow-overlay motion-safe:animate-drawer-in">
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Fechar menu de navegação"
+            onClick={onCloseMobile}
+            className="backdrop-dismiss fixed inset-0 bg-ink/40 border-0 cursor-default"
+          />
+          <div className="relative z-10 w-72 max-w-[84vw] h-full shadow-overlay motion-safe:animate-drawer-in">
             {renderBody(false, true)}
           </div>
         </div>

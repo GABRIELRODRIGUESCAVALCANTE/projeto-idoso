@@ -45,6 +45,68 @@ const createAppointmentBodySchema = z.object({
   notesForPatient: z.string().trim().min(2, 'Informe uma anotação para sua consulta.').max(600)
 });
 
+const updateExamBodySchema = z
+  .object({
+    examName: z.string().trim().min(2, 'Informe o nome do exame.').max(140).optional(),
+    performedAt: isoDateString.optional(),
+    status: z.enum(['disponivel', 'em_analise', 'agendado']).optional(),
+    facility: z.string().trim().min(2, 'Informe o laboratório ou unidade.').max(140).optional(),
+    summaryForPatient: z
+      .string()
+      .trim()
+      .min(2, 'Adicione uma anotação ou resumo para sua conferência.')
+      .max(600)
+      .optional()
+  })
+  .refine((val) => Object.keys(val).length > 0, 'Informe ao menos um campo para atualizar.');
+
+const updateMedicationBodySchema = z
+  .object({
+    medicationName: z.string().trim().min(2, 'Informe o nome do medicamento.').max(140).optional(),
+    dosage: z.string().trim().min(1, 'Informe a dosagem conforme a receita.').max(80).optional(),
+    schedule: z
+      .string()
+      .trim()
+      .min(2, 'Informe os horários/orientações da receita.')
+      .max(240)
+      .optional(),
+    prescribedBy: z
+      .string()
+      .trim()
+      .min(2, 'Informe o profissional que prescreveu.')
+      .max(140)
+      .optional(),
+    active: z.boolean().optional(),
+    startedAt: isoDateString.optional()
+  })
+  .refine((val) => Object.keys(val).length > 0, 'Informe ao menos um campo para atualizar.');
+
+const updateAppointmentBodySchema = z
+  .object({
+    specialty: z.string().trim().min(2, 'Informe a especialidade.').max(120).optional(),
+    professionalName: z
+      .string()
+      .trim()
+      .min(2, 'Informe o nome do profissional.')
+      .max(140)
+      .optional(),
+    facility: z
+      .string()
+      .trim()
+      .min(2, 'Informe o local ou unidade de saúde.')
+      .max(140)
+      .optional(),
+    appointmentAt: isoDateString.optional(),
+    status: z.enum(['realizada', 'agendada', 'cancelada']).optional(),
+    notesForPatient: z
+      .string()
+      .trim()
+      .min(2, 'Informe uma anotação para sua consulta.')
+      .max(600)
+      .optional()
+  })
+  .refine((val) => Object.keys(val).length > 0, 'Informe ao menos um campo para atualizar.');
+
 export interface PatientRoutesDeps {
   patientRecordService: PatientRecordService;
   requireAuth: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
@@ -110,6 +172,37 @@ export async function registerPatientRoutes(
     }
   );
 
+  typedApp.patch(
+    '/api/patient/records/exams/:id',
+    {
+      preHandler: [deps.requireAuth],
+      schema: {
+        tags: ['Paciente (Categoria B)'],
+        summary: 'Atualiza um exame pertencente ao paciente autenticado (anti-IDOR)',
+        params: recordIdParamSchema,
+        body: updateExamBodySchema
+      }
+    },
+    async (request, reply) => {
+      const ctx = request.authContext!;
+      const exam = await deps.patientRecordService.updateExamForUser(
+        ctx.user.id,
+        ctx.user.role,
+        request.params.id,
+        request.body,
+        request.ip
+      );
+      if (!exam) {
+        return reply.status(404).send({
+          success: false,
+          code: 'RECORD_NOT_FOUND',
+          error: 'Exame não encontrado na sua conta.'
+        });
+      }
+      return { success: true, exam };
+    }
+  );
+
   typedApp.delete(
     '/api/patient/records/exams/:id',
     {
@@ -166,6 +259,37 @@ export async function registerPatientRoutes(
     }
   );
 
+  typedApp.patch(
+    '/api/patient/records/medications/:id',
+    {
+      preHandler: [deps.requireAuth],
+      schema: {
+        tags: ['Paciente (Categoria B)'],
+        summary: 'Atualiza ou encerra/retoma um medicamento pertencente ao paciente autenticado',
+        params: recordIdParamSchema,
+        body: updateMedicationBodySchema
+      }
+    },
+    async (request, reply) => {
+      const ctx = request.authContext!;
+      const medication = await deps.patientRecordService.updateMedicationForUser(
+        ctx.user.id,
+        ctx.user.role,
+        request.params.id,
+        request.body,
+        request.ip
+      );
+      if (!medication) {
+        return reply.status(404).send({
+          success: false,
+          code: 'RECORD_NOT_FOUND',
+          error: 'Medicamento não encontrado na sua conta.'
+        });
+      }
+      return { success: true, medication };
+    }
+  );
+
   typedApp.delete(
     '/api/patient/records/medications/:id',
     {
@@ -219,6 +343,37 @@ export async function registerPatientRoutes(
         success: true,
         appointment
       });
+    }
+  );
+
+  typedApp.patch(
+    '/api/patient/records/appointments/:id',
+    {
+      preHandler: [deps.requireAuth],
+      schema: {
+        tags: ['Paciente (Categoria B)'],
+        summary: 'Atualiza uma consulta pertencente ao paciente autenticado (anti-IDOR)',
+        params: recordIdParamSchema,
+        body: updateAppointmentBodySchema
+      }
+    },
+    async (request, reply) => {
+      const ctx = request.authContext!;
+      const appointment = await deps.patientRecordService.updateAppointmentForUser(
+        ctx.user.id,
+        ctx.user.role,
+        request.params.id,
+        request.body,
+        request.ip
+      );
+      if (!appointment) {
+        return reply.status(404).send({
+          success: false,
+          code: 'RECORD_NOT_FOUND',
+          error: 'Consulta não encontrada na sua conta.'
+        });
+      }
+      return { success: true, appointment };
     }
   );
 

@@ -1,8 +1,10 @@
-import type { EnvConfig } from '../config/env.js';
+import { isApiKeyConfigured, type EnvConfig } from '../config/env.js';
 import type { SafeLogger } from '../utils/safeLogger.js';
 import type { AIProvider } from './AIProvider.js';
 import { AIProviderError } from './errors.js';
+import { FallbackAIProvider } from './FallbackAIProvider.js';
 import { GroqProvider, type GroqProviderDeps } from './GroqProvider.js';
+import { OpenAICompatibleProvider } from './OpenAICompatibleProvider.js';
 import { UsageController } from './UsageController.js';
 
 export type AIProviderBuilder = (
@@ -19,8 +21,8 @@ export interface AIProviderFactoryDeps {
 
 /**
  * Fábrica desacoplada de provedores de IA.
- * Permite registrar novos provedores (NVIDIA NIM, Gemini, OpenAI-compatible)
- * sem alterar os serviços consumidores.
+ * Suporta GroqCloud como padrão, além de Gemini, NVIDIA NIM e OpenAI-compatible
+ * (tanto como provedor principal quanto como reserva de failover automático).
  */
 export class AIProviderFactory {
   private readonly builders = new Map<string, AIProviderBuilder>();
@@ -54,6 +56,63 @@ export class AIProviderFactory {
         }
       );
     });
+
+    this.register('gemini', (config, deps) =>
+      new OpenAICompatibleProvider(
+        {
+          providerName: 'gemini',
+          apiKey: config.GEMINI_API_KEY,
+          baseUrl: config.GEMINI_BASE_URL,
+          defaultModel: config.GEMINI_MODEL,
+          maxTokens: config.AI_MAX_TOKENS,
+          timeoutMs: config.AI_TIMEOUT,
+          temperature: config.AI_TEMPERATURE
+        },
+        {
+          usageController: deps.usageController,
+          logger: deps.logger,
+          fetch: deps.fetch
+        }
+      )
+    );
+
+    this.register('nvidia-nim', (config, deps) =>
+      new OpenAICompatibleProvider(
+        {
+          providerName: 'nvidia-nim',
+          apiKey: config.NVIDIA_API_KEY,
+          baseUrl: config.NVIDIA_BASE_URL,
+          defaultModel: config.NVIDIA_MODEL,
+          maxTokens: config.AI_MAX_TOKENS,
+          timeoutMs: config.AI_TIMEOUT,
+          temperature: config.AI_TEMPERATURE
+        },
+        {
+          usageController: deps.usageController,
+          logger: deps.logger,
+          fetch: deps.fetch
+        }
+      )
+    );
+
+    this.register('openai-compatible', (config, deps) =>
+      new OpenAICompatibleProvider(
+        {
+          providerName: 'openai-compatible',
+          apiKey: config.OPENAI_COMPAT_API_KEY,
+          baseUrl: config.OPENAI_COMPAT_BASE_URL,
+          defaultModel: config.OPENAI_COMPAT_MODEL || 'default',
+          maxTokens: config.AI_MAX_TOKENS,
+          timeoutMs: config.AI_TIMEOUT,
+          temperature: config.AI_TEMPERATURE
+        },
+        {
+          usageController: deps.usageController,
+          logger: deps.logger,
+          fetch: deps.fetch
+        }
+      )
+    );
   }
 
   register(providerName: string, builder: AIProviderBuilder): void {
@@ -64,8 +123,12 @@ export class AIProviderFactory {
     return [...this.builders.keys()];
   }
 
-  create(config: EnvConfig, deps: AIProviderFactoryDeps = {}): AIProvider {
-    const normalized = config.AI_PROVIDER.toLowerCase().trim();
+  private buildNamed(
+    providerName: string,
+    config: EnvConfig,
+    deps: AIProviderFactoryDeps
+  ): AIProvider {
+    const normalized = providerName.toLowerCase().trim();
     const builder = this.builders.get(normalized);
 
     if (!builder) {
@@ -75,11 +138,42 @@ export class AIProviderFactory {
         statusCode: 500,
         retryable: false,
         message: `Provedor de IA "${normalized}" ainda não possui adaptador ativo. Provedores registrados: ${this.listSupportedProviders().join(', ')}.`,
-        userMessage: 'O provedor de inteligência artificial configurado não está disponível no momento.'
+        userMessage:
+          'O provedor de inteligência artificial configurado não está disponível no momento.'
       });
     }
 
     return builder(config, deps);
+  }
+
+  private isFallbackKeyConfigured(fallbackName: string, config: EnvConfig): boolean {
+    if (fallbackName === 'gemini') return isApiKeyConfigured(config.GEMINI_API_KEY);
+    if (fallbackName === 'nvidia-nim') return isApiKeyConfigured(config.NVIDIA_API_KEY);
+    if (fallbackName === 'openai-compatible') {
+      return (
+        isApiKeyConfigured(config.OPENAI_COMPAT_API_KEY) &&
+        Boolean(config.OPENAI_COMPAT_BASE_URL.trim())
+      );
+    }
+    return false;
+  }
+
+  create(config: EnvConfig, deps: AIProviderFactoryDeps = {}): AIProvider {
+    const primaryName = config.AI_PROVIDER.toLowerCase().trim();
+    const primary = this.buildNamed(primaryName, config, deps);
+
+    const fallbackName = config.AI_FALLBACK_PROVIDER?.toLowerCase().trim() ?? '';
+    if (
+      fallbackName &&
+      fallbackName !== primaryName &&
+      this.builders.has(fallbackName) &&
+      this.isFallbackKeyConfigured(fallbackName, config)
+    ) {
+      const fallback = this.buildNamed(fallbackName, config, deps);
+      return new FallbackAIProvider(primary, fallback, deps.logger);
+    }
+
+    return primary;
   }
 }
 
