@@ -1,23 +1,40 @@
 {
-  "name": "tradutor-burocracia-backend",
-  "version": "1.0.0",
-  "description": "Backend para o Tradutor de Burocracia & Saúde com Google GenAI",
-  "main": "server.js",
+  "name": "assistente-saude-ia-backend",
+  "version": "2.0.0",
+  "description": "Backend modular do Assistente Virtual de Saúde com IA (GroqCloud, RAG/pgvector, LGPD)",
+  "main": "dist/server.js",
   "type": "module",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js",
-    "test:eval": "node eval/runEval.js",
-    "test": "node --test \"tests/**/*.test.js\""
+    "start": "node dist/server.js",
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "smoke:groq": "tsx scripts/testGroqSmoke.ts"
   },
   "dependencies": {
-    "@google/genai": "^2.23.0",
-    "cors": "^2.8.5",
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/cors": "^11.4.3",
+    "@fastify/helmet": "^13.2.1",
+    "@fastify/multipart": "^10.1.10",
+    "@fastify/rate-limit": "^11.3.1",
+    "@fastify/swagger": "^9.10.0",
+    "@fastify/swagger-ui": "^6.1.5",
     "dotenv": "^16.4.7",
-    "express": "^4.21.2",
-    "express-rate-limit": "^8.7.0",
-    "helmet": "^8.3.0",
-    "multer": "^1.4.5-lts.1",
+    "fastify": "^5.12.10",
+    "fastify-type-provider-zod": "^7.0.0",
+    "groq-sdk": "^1.6.0",
+    "pg": "^8.23.1",
+    "unpdf": "^3.1.0",
     "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }
