@@ -9,79 +9,181 @@
   }
 
   body {
-    @apply bg-paper text-ink font-sans;
+    @apply bg-canvas text-ink font-sans;
     min-height: 100vh;
-    font-size: 1rem;
-    line-height: 1.6;
-    font-weight: 400;
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
   h1, h2, h3, h4 {
-    @apply text-ink;
+    @apply font-display text-ink;
+    letter-spacing: -0.02em;
     text-wrap: balance;
   }
 
   p {
     text-wrap: pretty;
   }
+
+  button,
+  a,
+  [role="button"] {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Troca instantânea de Alto Contraste sem borrão de transição */
+.no-transitions *,
+.no-transitions *::before,
+.no-transitions *::after {
+  transition: none !important;
 }
 
 /* ========================================================
-   COMPONENTES BASE DO SISTEMA VISUAL
+   DESIGN SYSTEM — PRIMITIVAS CONSISTENTES HEALTHTECH
    ======================================================== */
 @layer components {
-  .surface {
-    @apply bg-white rounded-[1.75rem] border border-ink/10 shadow-soft;
+  /* Painel estrutural plano: branco sobre canvas cinza, borda 1px sutil */
+  .panel {
+    @apply bg-white rounded-xl border border-canvas-border;
   }
 
+  /* Botões arquitetônicos precisos (rounded-lg), foco WCAG e toque >= 44px */
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-full font-bold
-      min-h-[48px] px-5 py-2.5 text-base leading-tight
-      transition-[background-color,border-color,color,transform,box-shadow] duration-200
-      active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none select-none;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg font-medium
+      min-h-[44px] px-4 py-2 text-sm leading-tight
+      transition-[background-color,border-color,color,transform,opacity] duration-150
+      enabled:active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none select-none;
+    transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
   }
 
   .btn-primary {
-    @apply btn bg-pine-700 text-white shadow-soft hover:bg-pine-800;
+    @apply btn bg-brand-800 text-white border border-brand-900/10 shadow-xs;
+  }
+
+  .btn-health {
+    @apply btn bg-health-600 text-white border border-health-700/15 shadow-xs;
   }
 
   .btn-secondary {
-    @apply btn bg-white text-ink border border-ink/15 hover:border-ink/30 hover:bg-paper;
+    @apply btn bg-white text-ink border border-slate-300;
   }
 
-  .btn-quiet {
-    @apply btn bg-transparent text-pine-800 hover:bg-pine-50;
+  .btn-ghost {
+    @apply btn bg-transparent text-ink-soft border border-transparent;
+  }
+
+  .btn-danger {
+    @apply btn bg-rose-700 text-white border border-rose-800/15 shadow-xs;
   }
 
   .btn-sm {
-    @apply min-h-[44px] px-4 py-2 text-sm;
+    @apply min-h-[40px] px-3 py-1.5 text-xs sm:text-sm;
   }
 
-  .chip {
-    @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-bold;
+  .btn-icon {
+    @apply inline-flex items-center justify-center w-10 h-10 min-h-[40px] rounded-lg
+      text-ink-muted border border-transparent
+      transition-[background-color,border-color,color,transform] duration-150
+      enabled:active:scale-[0.96] disabled:opacity-40 disabled:pointer-events-none;
   }
 
-  .section-title {
-    @apply font-display text-xl sm:text-2xl font-semibold text-ink leading-snug;
+  /* Campos de formulário com contraste >= 3:1 e foco institucional nítido */
+  .field {
+    @apply w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-ink
+      placeholder:text-slate-400 min-h-[44px]
+      transition-[border-color,box-shadow,background-color] duration-150
+      focus:border-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-700/20;
+    transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
   }
 
-  .eyebrow {
-    @apply text-sm font-bold text-pine-700;
+  .field-label {
+    @apply block text-xs sm:text-sm font-medium text-ink mb-1.5;
+  }
+
+  /* Indicador de status discreto (sem excesso de badges coloridas) */
+  .status-pill {
+    @apply inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium border;
+  }
+
+  /* Aba com linha inferior (padrão SaaS comercial) */
+  .tab-underline {
+    @apply inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] text-sm font-medium
+      border-b-2 border-transparent text-ink-muted
+      transition-[color,border-color] duration-150 whitespace-nowrap;
+  }
+
+  .tab-underline[aria-selected='true'] {
+    @apply border-brand-800 text-brand-900 font-semibold;
+  }
+
+  .scroll-contain {
+    overscroll-behavior: contain;
+  }
+
+  /* Accordion suave via grid-template-rows */
+  .accordion-panel {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows 200ms cubic-bezier(0.23, 1, 0.32, 1),
+      opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  .accordion-panel[data-open='true'] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .accordion-inner {
+    overflow: hidden;
+  }
+}
+
+/* Hover apenas em dispositivos com ponteiro real */
+@media (hover: hover) {
+  .btn-primary:hover:not(:disabled) {
+    background-color: #163A5F;
+  }
+
+  .btn-health:hover:not(:disabled) {
+    background-color: #176149;
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background-color: #F5F7FA;
+    border-color: #94A3B8;
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background-color: #EEF2F6;
+    color: #0F172A;
+  }
+
+  .btn-icon:hover:not(:disabled) {
+    background-color: #EEF2F6;
+    color: #0F172A;
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background-color: #9F1239;
+  }
+
+  .tab-underline:hover:not([aria-selected='true']) {
+    color: #0F172A;
+    border-color: #CBD5E1;
   }
 }
 
 /* ========================================================
-   ACESSIBILIDADE: FOCO VISÍVEL REFORÇADO (WCAG 2.2 AA)
+   ACESSIBILIDADE: FOCO VISÍVEL E MOVIMENTO REDUZIDO
    ======================================================== */
 *:focus-visible {
-  outline: 3px solid #1A5E4C !important;
-  outline-offset: 3px !important;
-  box-shadow: 0 0 0 2px #ffffff !important;
+  outline: 2px solid #0F2942 !important;
+  outline-offset: 2px !important;
 }
 
-/* ========================================================
-   ACESSIBILIDADE: RESPEITO A PREFERS-REDUCED-MOTION
-   ======================================================== */
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
@@ -91,25 +193,15 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-  .animate-bounce,
+
   .animate-pulse,
-  .animate-spin,
-  .animate-scan {
+  .animate-spin {
     animation: none !important;
   }
 }
 
-/* Rolagem horizontal sem barra visível (lista de exemplos no celular) */
-.no-scrollbar {
-  scrollbar-width: none;
-}
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
 /* ========================================================
    MODO ALTO CONTRASTE (WCAG AAA - CONTRASTE > 7:1)
-   Regras genéricas por prefixo de classe para cobrir todo o sistema visual.
    ======================================================== */
 .high-contrast {
   color-scheme: dark;
@@ -123,16 +215,19 @@
 .high-contrast header,
 .high-contrast footer,
 .high-contrast main,
+.high-contrast aside,
 .high-contrast section,
-.high-contrast .surface,
+.high-contrast nav,
+.high-contrast .panel,
 .high-contrast .btn-secondary,
-.high-contrast .btn-quiet,
-.high-contrast .chip,
+.high-contrast .btn-ghost,
+.high-contrast .btn-icon,
+.high-contrast .status-pill,
 .high-contrast [class*="bg-"] {
-  background-color: #0d0d0d !important;
+  background-color: #0B0D12 !important;
   background-image: none !important;
   color: #ffffff !important;
-  border-color: #ffff00 !important;
+  border-color: #FACC15 !important;
   box-shadow: none !important;
 }
 
@@ -145,56 +240,53 @@
 .high-contrast strong,
 .high-contrast label,
 .high-contrast li,
+.high-contrast td,
+.high-contrast th,
+.high-contrast dt,
+.high-contrast dd,
 .high-contrast [class*="text-"] {
   color: #ffffff !important;
 }
 
-.high-contrast .eyebrow,
 .high-contrast [class*="text-ink-muted"],
-.high-contrast [class*="text-pine-"],
-.high-contrast [class*="text-slate-5"],
-.high-contrast [class*="text-slate-6"] {
-  color: #ffff00 !important;
+.high-contrast [class*="text-health-"],
+.high-contrast [class*="text-brand-"] {
+  color: #FACC15 !important;
 }
 
 .high-contrast [class*="border"] {
-  border-color: #ffff00 !important;
+  border-color: #FACC15 !important;
 }
 
 .high-contrast button,
 .high-contrast a[href]:not(.plain-link) {
-  border: 2px solid #ffff00 !important;
+  border: 2px solid #FACC15 !important;
 }
 
 .high-contrast .btn-primary,
-.high-contrast .karaoke-active,
-.high-contrast [role="radio"][aria-checked="true"] {
-  background-color: #ffff00 !important;
+.high-contrast .btn-health,
+.high-contrast [aria-current="page"],
+.high-contrast [role="tab"][aria-selected="true"] {
+  background-color: #FACC15 !important;
   color: #000000 !important;
 }
 
 .high-contrast .btn-primary *,
-.high-contrast .karaoke-active *,
-.high-contrast [role="radio"][aria-checked="true"] * {
+.high-contrast .btn-health *,
+.high-contrast [aria-current="page"] *,
+.high-contrast [role="tab"][aria-selected="true"] * {
   color: #000000 !important;
 }
 
-.high-contrast input[type="text"] {
+.high-contrast input,
+.high-contrast textarea,
+.high-contrast select {
   background-color: #000000 !important;
   color: #ffffff !important;
-  border: 2px solid #ffff00 !important;
+  border: 2px solid #FACC15 !important;
 }
 
-.high-contrast input[type="text"]::placeholder {
-  color: #a3a3a3 !important;
-}
-
-/* ========================================================
-   TOUCH TARGETS ACESSÍVEIS (WCAG 2.5.8 / MÍNIMO 44x44px)
-   ======================================================== */
-button,
-a,
-input[type="button"],
-input[type="submit"] {
-  min-height: 44px;
+.high-contrast input::placeholder,
+.high-contrast textarea::placeholder {
+  color: #CBD5E1 !important;
 }

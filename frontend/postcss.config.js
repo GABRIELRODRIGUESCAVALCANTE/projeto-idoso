@@ -1,6 +1,10 @@
+import { fileURLToPath } from 'node:url';
+
+const tailwindConfigPath = fileURLToPath(new URL('./tailwind.config.cjs', import.meta.url));
+
 export default {
   plugins: {
-    tailwindcss: {},
-    autoprefixer: {},
-  },
+    tailwindcss: { config: tailwindConfigPath },
+    autoprefixer: {}
+  }
 };
